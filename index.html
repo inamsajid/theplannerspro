@@ -68,7 +68,7 @@
         "name": "The Planners Pro",
         "url": "https://theplannerspro.netlify.app/",
         "image": "https://theplannerspro.netlify.app/assets/images/hero-workspace.jpg",
-        "email": "inamsajid123@gmail.com",
+        "email": "info@theplannerspro.com",
         "priceRange": "$35 - Custom Quotes",
         "areaServed": "Worldwide",
         "founder": {
@@ -432,11 +432,11 @@
 
           <div class="about-actions">
             <a href="#contact" class="btn btn-emerald btn-sharp">DISCUSS YOUR SITE</a>
-            <a href="mailto:inamsajid123@gmail.com" class="direct-contact-link">
+            <a href="mailto:info@theplannerspro.com?subject=WordPress%20project%20enquiry" class="direct-contact-link">
               <span class="phone-circle" aria-hidden="true">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="14" height="10" rx="1.5"/><path d="m3.5 5.5 6.5 5 6.5-5"/></svg>
               </span>
-              <span>inamsajid123@gmail.com</span>
+              <span>info@theplannerspro.com</span>
             </a>
           </div>
         </div>
@@ -836,29 +836,38 @@
           <h2>Tell Me About Your WordPress Project.</h2>
           <p class="contact-sub">Need a complete redesign, custom/page-builder build, theme setup, or site maintenance? Share your details for a fixed upfront quote.</p>
 
-          <form id="enquiryForm" name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
+          <form id="enquiryForm" name="contact" method="POST" action="#contact" data-netlify="true" netlify-honeypot="bot-field" novalidate>
             <input type="hidden" name="form-name" value="contact">
-            <p class="sr-only-field" aria-hidden="true">
-              <label>Leave this field empty <input name="bot-field" tabindex="-1" autocomplete="off"></label>
+            <input type="hidden" name="subject" value="New Project Quote Enquiry — The Planners Pro">
+            <input type="hidden" name="recipient" value="info@theplannerspro.com">
+            <input type="hidden" id="replytoField" name="replyto" value="">
+
+            <!-- Primary Netlify Honeypot + Secondary Bot Trap -->
+            <p class="hp-field" aria-hidden="true">
+              <label>Leave this field empty <input id="botField" name="bot-field" type="text" tabindex="-1" autocomplete="off"></label>
+            </p>
+            <p class="hp-field" aria-hidden="true">
+              <label>Company fax number <input id="hpCompanyFax" name="company_fax" type="text" tabindex="-1" autocomplete="off"></label>
             </p>
 
             <div class="form-grid-2">
               <div class="field">
                 <label for="name">YOUR NAME *</label>
-                <input id="name" name="name" type="text" placeholder="e.g. Alex Smith" required autocomplete="name">
-                <span class="field-error" id="err-name"></span>
+                <input id="name" name="name" type="text" placeholder="e.g. Alex Smith" required minlength="2" maxlength="80" autocomplete="name">
+                <span class="field-error" id="err-name" aria-live="polite"></span>
               </div>
               <div class="field">
                 <label for="email">YOUR EMAIL *</label>
-                <input id="email" name="email" type="email" placeholder="you@example.com" required autocomplete="email">
-                <span class="field-error" id="err-email"></span>
+                <input id="email" name="email" type="email" placeholder="you@example.com" required maxlength="120" autocomplete="email">
+                <span class="field-error" id="err-email" aria-live="polite"></span>
               </div>
             </div>
 
             <div class="form-grid-2">
               <div class="field">
-                <label for="website">WEBSITE URL</label>
-                <input id="website" name="website" type="url" placeholder="https://yourwebsite.com">
+                <label for="website">WEBSITE URL <span class="optional-tag">(optional)</span></label>
+                <input id="website" name="website" type="text" inputmode="url" placeholder="https://yourwebsite.com" maxlength="200">
+                <span class="field-error" id="err-website" aria-live="polite"></span>
               </div>
               <div class="field">
                 <label for="service">SERVICE NEEDED *</label>
@@ -872,17 +881,20 @@
                   <option value="Mobile responsiveness">Mobile website tune-up (From $59)</option>
                   <option value="Landing page development">Focused landing page (From $99)</option>
                 </select>
-                <span class="field-error" id="err-service"></span>
+                <span class="field-error" id="err-service" aria-live="polite"></span>
               </div>
             </div>
 
             <div class="field">
-              <label for="message">PROJECT DETAILS *</label>
-              <textarea id="message" name="message" rows="4" placeholder="Tell us whether you need a full redesign, custom/builder/theme build, or site maintenance..." required></textarea>
-              <span class="field-error" id="err-message"></span>
+              <div class="field-label-row">
+                <label for="message">PROJECT DETAILS *</label>
+                <span class="char-hint" id="msgCharHint">Min 15 characters</span>
+              </div>
+              <textarea id="message" name="message" rows="4" minlength="15" maxlength="2500" placeholder="Tell us whether you need a full redesign, custom/builder/theme build, or site maintenance..." required></textarea>
+              <span class="field-error" id="err-message" aria-live="polite"></span>
             </div>
 
-            <button type="submit" class="btn btn-dark btn-pill submit-btn">Send Project Enquiry</button>
+            <button type="submit" class="btn btn-dark btn-pill submit-btn" id="submitBtn">Send Project Enquiry</button>
             <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
           </form>
         </div>
@@ -899,8 +911,8 @@
           <div class="info-meta-grid">
             <div>
               <span class="info-label">EMAIL</span>
-              <a href="mailto:inamsajid123@gmail.com?subject=WordPress%20project%20enquiry" class="info-val">inamsajid123@gmail.com</a>
-              <button type="button" class="copy-email-btn" id="copyEmailBtn" data-email="inamsajid123@gmail.com">Copy email</button>
+              <a href="mailto:info@theplannerspro.com?subject=WordPress%20project%20enquiry" class="info-val">info@theplannerspro.com</a>
+              <button type="button" class="copy-email-btn" id="copyEmailBtn" data-email="info@theplannerspro.com">Copy email</button>
             </div>
             <div>
               <span class="info-label">TYPICAL REPLY</span>
@@ -978,7 +990,7 @@
         <h4>Contact</h4>
         <ul>
           <li>Inam Sajid &middot; Founder</li>
-          <li><a href="mailto:inamsajid123@gmail.com">inamsajid123@gmail.com</a></li>
+          <li><a href="mailto:info@theplannerspro.com?subject=WordPress%20project%20enquiry">info@theplannerspro.com</a></li>
           <li>Replies in 1–2 business days</li>
           <li>Scope agreed upfront</li>
         </ul>

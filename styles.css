@@ -1678,12 +1678,47 @@ h1, h2, h3, h4 {
   flex-direction: column;
 }
 
+.hp-field {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .field label {
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   margin-bottom: 6px;
+}
+
+.optional-tag {
+  font-weight: 400;
+  color: var(--ink-muted);
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.char-hint {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.char-hint.is-ready {
+  color: var(--emerald-dark);
+  font-weight: 600;
 }
 
 .field input,
@@ -1704,6 +1739,18 @@ h1, h2, h3, h4 {
   border-bottom-color: var(--emerald);
 }
 
+.field input.is-invalid,
+.field select.is-invalid,
+.field textarea.is-invalid {
+  border-bottom-color: #c0392b;
+}
+
+.submit-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+  transform: none;
+}
+
 .field-error {
   font-size: 12px;
   color: #c0392b;
@@ -1714,6 +1761,11 @@ h1, h2, h3, h4 {
 .form-status {
   margin-top: 14px;
   font-size: 14px;
+  line-height: 1.55;
+}
+.form-status a {
+  text-decoration: underline;
+  font-weight: 600;
 }
 .form-status.is-success {
   padding: 12px 16px;

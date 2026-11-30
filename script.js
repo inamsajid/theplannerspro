@@ -301,44 +301,144 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 10. Enquiry form validation + Netlify POST
+  // 10. Foolproof Enquiry / Get Quote Form (Dual Honeypot, Timing Gate, Normalization & Netlify POST)
   const form = document.getElementById('enquiryForm');
   const formStatus = document.getElementById('formStatus');
   if (form && formStatus) {
-    const setErr = (id, msg) => {
-      const el = document.getElementById(`err-${id}`);
-      if (el) el.textContent = msg;
+    const businessEmail = 'info@theplannerspro.com';
+    const loadedAt = Date.now();
+    const submitBtn = document.getElementById('submitBtn');
+    const msgHint = document.getElementById('msgCharHint');
+    const replytoField = document.getElementById('replytoField');
+    const fieldIds = ['name', 'email', 'website', 'service', 'message'];
+
+    const setFieldError = (id, msg) => {
+      const input = document.getElementById(id);
+      const err = document.getElementById(`err-${id}`);
+      if (err) err.textContent = msg;
+      if (input) {
+        input.classList.toggle('is-invalid', Boolean(msg));
+        input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+      }
     };
+
+    const normalizeUrl = (raw) => {
+      const val = raw.trim();
+      if (!val) return '';
+      return /^https?:\/\//i.test(val) ? val : `https://${val}`;
+    };
+
+    const isValidUrl = (val) => {
+      if (!val) return true;
+      try {
+        const parsed = new URL(val);
+        return ['http:', 'https:'].includes(parsed.protocol) && parsed.hostname.includes('.');
+      } catch {
+        return false;
+      }
+    };
+
+    // Live error clearing & character count helper
+    fieldIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const evt = el.tagName === 'SELECT' ? 'change' : 'input';
+      el.addEventListener(evt, () => {
+        setFieldError(id, '');
+        if (id === 'message' && msgHint) {
+          const len = el.value.trim().length;
+          msgHint.textContent = len >= 15 ? `${len} chars · Ready` : `${len}/15 min characters`;
+          msgHint.classList.toggle('is-ready', len >= 15);
+        }
+      });
+    });
+
+    const websiteEl = document.getElementById('website');
+    if (websiteEl) {
+      websiteEl.addEventListener('blur', () => {
+        if (websiteEl.value.trim()) {
+          websiteEl.value = normalizeUrl(websiteEl.value);
+        }
+      });
+    }
+
+    const buildMailtoLink = (name, email, website, service, message) => {
+      const subject = encodeURIComponent(`Quote Request (${service}) — ${name}`);
+      const body = encodeURIComponent(
+        `Name: ${name}\nEmail: ${email}\nWebsite: ${website || 'Not provided'}\nService: ${service}\n\nDetails:\n${message}`
+      );
+      return `mailto:${businessEmail}?subject=${subject}&body=${body}`;
+    };
+
+    let isSubmitting = false;
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
+
       formStatus.className = 'form-status';
-      formStatus.textContent = '';
-      ['name', 'email', 'service', 'message'].forEach((id) => setErr(id, ''));
+      formStatus.innerHTML = '';
+      fieldIds.forEach((id) => setFieldError(id, ''));
+
+      // Honeypot & human-timing bot checks
+      const hp1 = document.getElementById('botField')?.value.trim() || '';
+      const hp2 = document.getElementById('hpCompanyFax')?.value.trim() || '';
+      if (hp1 || hp2 || Date.now() - loadedAt < 1200) {
+        formStatus.classList.add('is-success');
+        formStatus.textContent = 'Thank you. Your enquiry has been received.';
+        form.reset();
+        return;
+      }
 
       const name = form.name.value.trim();
       const email = form.email.value.trim();
+      const websiteNormalized = normalizeUrl(form.website.value);
+      if (websiteEl) websiteEl.value = websiteNormalized;
       const service = form.service.value.trim();
       const message = form.message.value.trim();
-      let valid = true;
 
-      if (!name) { setErr('name', 'Please enter your name.'); valid = false; }
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        setErr('email', 'Please enter a valid email address.');
-        valid = false;
+      let firstInvalid = null;
+      const fail = (id, msg) => {
+        setFieldError(id, msg);
+        if (!firstInvalid) firstInvalid = document.getElementById(id);
+      };
+
+      if (name.length < 2 || !/[a-zA-Z\u00C0-\u024F]{2,}/.test(name) || /https?:\/\//i.test(name)) {
+        fail('name', 'Please enter your full name (letters only).');
       }
-      if (!service) { setErr('service', 'Please choose a service.'); valid = false; }
-      if (message.length < 10) {
-        setErr('message', 'Please add a short description (at least 10 characters).');
-        valid = false;
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        fail('email', 'Please enter a valid email address.');
       }
-      if (!valid) return;
+      if (!isValidUrl(websiteNormalized)) {
+        fail('website', 'Please enter a valid domain (e.g. yourwebsite.com) or leave blank.');
+      }
+      if (!service) {
+        fail('service', 'Please select a WordPress solution.');
+      }
+      if (message.length < 15) {
+        fail('message', 'Please describe your project (at least 15 characters).');
+      }
+
+      if (firstInvalid) {
+        firstInvalid.focus({ preventScroll: false });
+        return;
+      }
+
+      if (replytoField) replytoField.value = email;
+      const mailtoFallback = buildMailtoLink(name, email, websiteNormalized, service, message);
 
       if (['localhost', '127.0.0.1', ''].includes(window.location.hostname)) {
         formStatus.classList.add('is-success');
-        formStatus.textContent = 'Enquiry validated! Ready to submit on Netlify, or email inamsajid123@gmail.com directly.';
+        formStatus.innerHTML = `Enquiry validated for <strong>${businessEmail}</strong>! Ready to submit on Netlify, or <a href="${mailtoFallback}">open directly in your email app</a>.`;
         form.reset();
+        if (msgHint) { msgHint.textContent = 'Min 15 characters'; msgHint.classList.remove('is-ready'); }
         return;
+      }
+
+      isSubmitting = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Sending Enquiry...';
       }
 
       try {
@@ -349,11 +449,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (!res.ok) throw new Error('Submit error');
         formStatus.classList.add('is-success');
-        formStatus.textContent = 'Thanks! Your enquiry was sent. Inam will reply within 1–2 business days.';
+        formStatus.innerHTML = `Thanks, ${name.replace(/[<>&"]/g, '')}! Your enquiry has been submitted to <strong>${businessEmail}</strong>. Expect a reply within 1–2 business days.`;
         form.reset();
+        if (msgHint) { msgHint.textContent = 'Min 15 characters'; msgHint.classList.remove('is-ready'); }
       } catch {
         formStatus.classList.add('is-error');
-        formStatus.textContent = 'Could not send automatically. Please email inamsajid123@gmail.com directly.';
+        formStatus.innerHTML = `Automatic submission failed. Please <a href="${mailtoFallback}">email ${businessEmail} directly</a> with your pre-filled details.`;
+      } finally {
+        isSubmitting = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Send Project Enquiry';
+        }
       }
     });
   }
