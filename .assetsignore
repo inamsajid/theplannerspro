@@ -1,0 +1,20 @@
+# Exclude Worker backend files, config, secrets, and non-public directories
+# from being uploaded as static assets since assets.directory is "."
+src/
+functions/
+wrangler.jsonc
+wrangler.json
+wrangler.toml
+package.json
+package-lock.json
+.dev.vars
+.dev.vars.example
+.env
+.env.*
+.gitignore
+.assetsignore
+.git/
+.wrangler/
+node_modules/
+.playwright-mcp/
+New folder/

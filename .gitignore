@@ -1,0 +1,8 @@
+# Local environment secrets and Cloudflare Wrangler state
+.dev.vars
+.env
+.env.*
+!.dev.vars.example
+.wrangler/
+node_modules/
+.playwright-mcp/

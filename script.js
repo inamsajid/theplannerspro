@@ -301,15 +301,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 10. Foolproof Enquiry / Get Quote Form (Dual Honeypot, Timing Gate, Normalization & Netlify POST)
+  // 10. Foolproof Enquiry / Get Quote Form (Dual Honeypot, Timing Gate, Validation & Brevo Backend POST)
   const form = document.getElementById('enquiryForm');
   const formStatus = document.getElementById('formStatus');
   if (form && formStatus) {
     const businessEmail = 'info@theplannerspro.com';
+    const emailRegex = /^[^\s@<>()[\]\\,;:\"]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
     const loadedAt = Date.now();
     const submitBtn = document.getElementById('submitBtn');
+    const submitLabel = submitBtn?.querySelector('.btn-label') || submitBtn;
+    const defaultBtnText = submitLabel?.textContent || 'Send Project Enquiry';
     const msgHint = document.getElementById('msgCharHint');
-    const replytoField = document.getElementById('replytoField');
     const fieldIds = ['name', 'email', 'website', 'service', 'message'];
 
     const setFieldError = (id, msg) => {
@@ -319,6 +321,30 @@ document.addEventListener('DOMContentLoaded', () => {
       if (input) {
         input.classList.toggle('is-invalid', Boolean(msg));
         input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+      }
+    };
+
+    const setLoadingState = (loading) => {
+      form.setAttribute('aria-busy', loading ? 'true' : 'false');
+      if (submitBtn) {
+        submitBtn.disabled = loading;
+        submitBtn.classList.toggle('is-loading', loading);
+      }
+      if (submitLabel) {
+        submitLabel.textContent = loading ? 'Sending Enquiry...' : defaultBtnText;
+      }
+    };
+
+    const showStatusError = (message, mailtoFallback = '') => {
+      formStatus.className = 'form-status is-error';
+      formStatus.textContent = message;
+      if (mailtoFallback) {
+        formStatus.appendChild(document.createTextNode(' Your details are preserved — please try again or '));
+        const link = document.createElement('a');
+        link.href = mailtoFallback;
+        link.textContent = `email ${businessEmail} directly`;
+        formStatus.appendChild(link);
+        formStatus.appendChild(document.createTextNode('.'));
       }
     };
 
@@ -377,14 +403,15 @@ document.addEventListener('DOMContentLoaded', () => {
       if (isSubmitting) return;
 
       formStatus.className = 'form-status';
-      formStatus.innerHTML = '';
+      formStatus.textContent = '';
       fieldIds.forEach((id) => setFieldError(id, ''));
 
       // Honeypot & human-timing bot checks
       const hp1 = document.getElementById('botField')?.value.trim() || '';
       const hp2 = document.getElementById('hpCompanyFax')?.value.trim() || '';
-      if (hp1 || hp2 || Date.now() - loadedAt < 1200) {
-        formStatus.classList.add('is-success');
+      const elapsedMs = Date.now() - loadedAt;
+      if (hp1 || hp2 || elapsedMs < 1200) {
+        formStatus.className = 'form-status is-success';
         formStatus.textContent = 'Thank you. Your enquiry has been received.';
         form.reset();
         return;
@@ -403,20 +430,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!firstInvalid) firstInvalid = document.getElementById(id);
       };
 
-      if (name.length < 2 || !/[a-zA-Z\u00C0-\u024F]{2,}/.test(name) || /https?:\/\//i.test(name)) {
+      if (name.length < 2 || name.length > 80 || !/[a-zA-Z\u00C0-\u024F]{2,}/.test(name) || /https?:\/\//i.test(name)) {
         fail('name', 'Please enter your full name (letters only).');
       }
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      if (!email || email.length > 120 || !emailRegex.test(email)) {
         fail('email', 'Please enter a valid email address.');
       }
-      if (!isValidUrl(websiteNormalized)) {
+      if (websiteNormalized.length > 200 || !isValidUrl(websiteNormalized)) {
         fail('website', 'Please enter a valid domain (e.g. yourwebsite.com) or leave blank.');
       }
       if (!service) {
         fail('service', 'Please select a WordPress solution.');
       }
-      if (message.length < 15) {
-        fail('message', 'Please describe your project (at least 15 characters).');
+      if (message.length < 15 || message.length > 2500) {
+        fail('message', 'Please describe your project (15–2500 characters).');
       }
 
       if (firstInvalid) {
@@ -424,43 +451,80 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      if (replytoField) replytoField.value = email;
       const mailtoFallback = buildMailtoLink(name, email, websiteNormalized, service, message);
 
-      if (['localhost', '127.0.0.1', ''].includes(window.location.hostname)) {
-        formStatus.classList.add('is-success');
-        formStatus.innerHTML = `Enquiry validated for <strong>${businessEmail}</strong>! Ready to submit on Netlify, or <a href="${mailtoFallback}">open directly in your email app</a>.`;
-        form.reset();
-        if (msgHint) { msgHint.textContent = 'Min 15 characters'; msgHint.classList.remove('is-ready'); }
+      if (window.location.protocol === 'file:') {
+        showStatusError(
+          'Local file preview cannot reach the server endpoint.',
+          mailtoFallback
+        );
         return;
       }
 
       isSubmitting = true;
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Sending Enquiry...';
-      }
+      setLoadingState(true);
+      formStatus.className = 'form-status is-loading';
+      formStatus.textContent = 'Sending your quote request, please wait...';
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
 
       try {
-        const res = await fetch('/', {
+        const res = await fetch('/api/quote', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams(new FormData(form)).toString(),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            email,
+            website: websiteNormalized,
+            service,
+            message,
+            'bot-field': hp1,
+            company_fax: hp2,
+            elapsedMs,
+          }),
+          signal: controller.signal,
         });
-        if (!res.ok) throw new Error('Submit error');
-        formStatus.classList.add('is-success');
-        formStatus.innerHTML = `Thanks, ${name.replace(/[<>&"]/g, '')}! Your enquiry has been submitted to <strong>${businessEmail}</strong>. Expect a reply within 1–2 business days.`;
-        form.reset();
-        if (msgHint) { msgHint.textContent = 'Min 15 characters'; msgHint.classList.remove('is-ready'); }
-      } catch {
-        formStatus.classList.add('is-error');
-        formStatus.innerHTML = `Automatic submission failed. Please <a href="${mailtoFallback}">email ${businessEmail} directly</a> with your pre-filled details.`;
-      } finally {
-        isSubmitting = false;
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Send Project Enquiry';
+
+        const data = await res.json().catch(() => null);
+
+        if (!res.ok || !data?.ok) {
+          if (data?.fieldErrors && typeof data.fieldErrors === 'object') {
+            let serverFirstInvalid = null;
+            Object.entries(data.fieldErrors).forEach(([id, msg]) => {
+              if (fieldIds.includes(id) && typeof msg === 'string') {
+                setFieldError(id, msg);
+                if (!serverFirstInvalid) serverFirstInvalid = document.getElementById(id);
+              }
+            });
+            serverFirstInvalid?.focus({ preventScroll: false });
+          }
+          showStatusError(
+            data?.error || 'Unable to submit your quote request right now.',
+            res.status === 400 ? '' : mailtoFallback
+          );
+          return;
         }
+
+        formStatus.className = 'form-status is-success';
+        formStatus.textContent =
+          data.message ||
+          `Thanks, ${name}! Your quote request has been sent to ${businessEmail}, and a confirmation email is on its way.`;
+        form.reset();
+        if (msgHint) {
+          msgHint.textContent = 'Min 15 characters';
+          msgHint.classList.remove('is-ready');
+        }
+      } catch (err) {
+        const msg =
+          err?.name === 'AbortError'
+            ? 'The request timed out.'
+            : 'Submission failed due to a network error.';
+        showStatusError(msg, mailtoFallback);
+      } finally {
+        clearTimeout(timeoutId);
+        isSubmitting = false;
+        setLoadingState(false);
       }
     });
   }
