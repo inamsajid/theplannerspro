@@ -1668,7 +1668,7 @@ h1, h2, h3, h4 {
 
 .form-grid-2 {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 
@@ -1676,6 +1676,7 @@ h1, h2, h3, h4 {
   margin-bottom: 20px;
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .hp-field {
@@ -1724,6 +1725,8 @@ h1, h2, h3, h4 {
 .field input,
 .field select,
 .field textarea {
+  width: 100%;
+  min-width: 0;
   border: 0;
   border-bottom: 1.5px solid rgba(22, 22, 22, 0.22);
   background: transparent;
