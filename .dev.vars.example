@@ -1,8 +1,10 @@
 # Copy this file to .dev.vars for local `wrangler dev` testing.
 # Never commit .dev.vars or real secrets to version control.
-# In Cloudflare Pages, set these under Settings -> Environment variables.
+# In Cloudflare Dashboard -> Workers -> Variables and Secrets, configure:
 
 BREVO_API_KEY=your_brevo_v3_api_key_here
 EMAIL_FROM=info@theplannerspro.com
 EMAIL_FROM_NAME=The Planners Pro
 ADMIN_EMAIL=info@theplannerspro.com
+# Optional: Add your Cloudflare Turnstile Secret Key when enabling the Turnstile widget
+TURNSTILE_SECRET_KEY=

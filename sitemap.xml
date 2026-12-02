@@ -3,28 +3,44 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://theplannerspro.com/</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>1.0</priority>
     <image:image>
+      <image:loc>https://theplannerspro.com/assets/images/og-image.jpg</image:loc>
+      <image:title>The Planners Pro — WordPress Design, Redesign &amp; Maintenance</image:title>
+    </image:image>
+    <image:image>
       <image:loc>https://theplannerspro.com/assets/images/hero-workspace.jpg</image:loc>
-      <image:title>The Planners Pro — WordPress &amp; Elementor Studio Workspace</image:title>
+      <image:title>The Planners Pro — WordPress Studio Workspace</image:title>
     </image:image>
     <image:image>
       <image:loc>https://theplannerspro.com/assets/images/about-studio-main.jpg</image:loc>
-      <image:title>Frontend Developer Studio — The Planners Pro</image:title>
+      <image:title>Inam Sajid — Founder-Led WordPress Studio</image:title>
     </image:image>
     <image:image>
       <image:loc>https://theplannerspro.com/assets/images/work-concept-1.jpg</image:loc>
-      <image:title>Clear Business Homepage Concept</image:title>
+      <image:title>Business Website Redesign Concept</image:title>
     </image:image>
     <image:image>
       <image:loc>https://theplannerspro.com/assets/images/work-concept-2.jpg</image:loc>
-      <image:title>Focused Enquiry Landing Page Concept</image:title>
+      <image:title>Conversion Landing Page Concept</image:title>
     </image:image>
     <image:image>
       <image:loc>https://theplannerspro.com/assets/images/work-concept-3.jpg</image:loc>
-      <image:title>Cross-Device Mobile Alignment Concept</image:title>
+      <image:title>Responsive Mobile &amp; Maintenance Polish Concept</image:title>
     </image:image>
+  </url>
+  <url>
+    <loc>https://theplannerspro.com/privacy-policy.html</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://theplannerspro.com/terms.html</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
   </url>
 </urlset>

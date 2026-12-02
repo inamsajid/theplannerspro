@@ -1,10 +1,12 @@
 /**
  * Cloudflare Worker Entry Point: The Planners Pro
  * - Handles POST /api/quote and OPTIONS /api/quote via Brevo Transactional Email API
+ * - Optional Cloudflare Turnstile server-side verification when env.TURNSTILE_SECRET_KEY is set
  * - Serves all static site assets cleanly via env.ASSETS
  */
 
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const TURNSTILE_VERIFY_ENDPOINT = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const DEFAULT_FROM_EMAIL = 'info@theplannerspro.com';
 const DEFAULT_FROM_NAME = 'The Planners Pro';
 const SITE_URL = 'https://theplannerspro.com/';
@@ -15,16 +17,33 @@ const ALLOWED_PRODUCTION_ORIGINS = new Set([
 ]);
 
 const ALLOWED_SERVICES = new Set([
-  'Complete WordPress redesign / full build',
-  'Custom WordPress build',
-  'Page-builder website',
-  'Theme-based WordPress setup',
-  'WordPress maintenance & quick fixes',
-  'Mobile responsiveness',
-  'Landing page development',
+  'Full Website Redesign',
+  'New WordPress Website',
+  'Site Modifications / New Sections',
+  'Quick Fix / Bug Repair',
+  'Monthly WordPress Care',
+  'Landing Page',
+  'Mobile & Speed Polish',
 ]);
 
-const MAX_BODY_BYTES = 16 * 1024;
+const ALLOWED_BUDGETS = new Set([
+  '',
+  'Under $100',
+  '$100–$300',
+  '$300–$750',
+  '$750+',
+  'Not sure yet',
+]);
+
+const ALLOWED_TIMELINES = new Set([
+  '',
+  'Urgent (24–48h)',
+  'This week',
+  'This month',
+  'Just exploring',
+]);
+
+const MAX_BODY_BYTES = 20 * 1024;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_REQUESTS = 5;
 const DEDUPE_WINDOW_MS = 2 * 60 * 1000;
@@ -98,6 +117,8 @@ function buildSecurityHeaders(corsOrigin) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
     Vary: 'Origin',
   };
   if (corsOrigin) {
@@ -152,18 +173,20 @@ function validateSubmission(payload) {
   const email = sanitizeHeaderText(payload.email).toLowerCase();
   const website = normalizeWebsite(payload.website);
   const service = sanitizeHeaderText(payload.service);
+  const budget = sanitizeHeaderText(payload.budget);
+  const timeline = sanitizeHeaderText(payload.timeline);
   const message = String(payload.message ?? '').replace(/\r\n/g, '\n').trim();
 
   if (
     name.length < 2 ||
-    name.length > 80 ||
+    name.length > 100 ||
     !/[a-zA-Z\u00C0-\u024F]{2,}/.test(name) ||
     /https?:\/\//i.test(name)
   ) {
-    fieldErrors.name = 'Please enter your full name (letters only, 2-80 characters).';
+    fieldErrors.name = 'Please enter your full name (2–100 characters, letters only).';
   }
 
-  if (!email || email.length > 120 || !EMAIL_REGEX.test(email)) {
+  if (!email || email.length > 150 || !EMAIL_REGEX.test(email)) {
     fieldErrors.email = 'Please enter a valid email address.';
   }
 
@@ -175,8 +198,16 @@ function validateSubmission(payload) {
     fieldErrors.service = 'Please select a valid WordPress solution.';
   }
 
-  if (message.length < 15 || message.length > 2500) {
-    fieldErrors.message = 'Please describe your project (15-2500 characters).';
+  if (budget && !ALLOWED_BUDGETS.has(budget)) {
+    fieldErrors.budget = 'Please choose one of the listed budget ranges.';
+  }
+
+  if (timeline && !ALLOWED_TIMELINES.has(timeline)) {
+    fieldErrors.timeline = 'Please choose one of the listed timelines.';
+  }
+
+  if (message.length < 15 || message.length > 3000) {
+    fieldErrors.message = 'Please describe your project (15–3000 characters).';
   } else if (countUrls(message) > 4) {
     fieldErrors.message = 'Too many links detected in project details. Please summarize your request.';
   }
@@ -184,7 +215,7 @@ function validateSubmission(payload) {
   return {
     isValid: Object.keys(fieldErrors).length === 0,
     fieldErrors,
-    data: { name, email, website, service, message },
+    data: { name, email, website, service, budget, timeline, message },
   };
 }
 
@@ -264,7 +295,9 @@ async function enforceRateLimit(ipAddress, cacheBaseUrl, ctx) {
 
 async function isDuplicateSubmission(data, cacheBaseUrl) {
   const now = Date.now();
-  const fpKey = await sha256Hex(`dedupe:${data.email}|${data.service}|${data.message}`);
+  const fpKey = await sha256Hex(
+    `dedupe:${data.email}|${data.service}|${data.budget}|${data.timeline}|${data.message}`
+  );
   const cacheUrl = `${cacheBaseUrl}/__internal/dedupe/${fpKey}`;
 
   const memTs = memoryDedupe.get(fpKey);
@@ -288,6 +321,42 @@ async function recordSubmissionFingerprint(fpKey, cacheUrl, ctx) {
     if (firstKey) memoryDedupe.delete(firstKey);
   }
   await writeCacheJson(cacheUrl, { ts }, Math.ceil(DEDUPE_WINDOW_MS / 1000), ctx);
+}
+
+async function verifyTurnstileToken(token, clientIp, secretKey) {
+  if (!secretKey) return { checked: false, ok: true };
+  const cleanedToken = sanitizeHeaderText(token);
+  if (!cleanedToken || cleanedToken.length > 2048) {
+    return { checked: true, ok: false, reason: 'missing-token' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const body = new URLSearchParams();
+    body.set('secret', secretKey);
+    body.set('response', cleanedToken);
+    if (clientIp && clientIp !== 'unknown') {
+      body.set('remoteip', clientIp);
+    }
+
+    const res = await fetch(TURNSTILE_VERIFY_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      return { checked: true, ok: false, reason: `http-${res.status}` };
+    }
+    const outcome = await res.json();
+    return { checked: true, ok: Boolean(outcome?.success), reason: (outcome?.['error-codes'] || []).join(',') };
+  } catch (err) {
+    return { checked: true, ok: false, reason: err?.message || 'verify-error' };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function resolveRecipients(rawAdminEmail, fallbackEmail) {
@@ -316,11 +385,13 @@ function buildAdminEmailPayload({ senderEmail, senderName, adminRecipients, data
   const safeName = escapeHtml(data.name);
   const safeEmail = escapeHtml(data.email);
   const safeService = escapeHtml(data.service);
+  const safeBudget = escapeHtml(data.budget || 'Not specified');
+  const safeTimeline = escapeHtml(data.timeline || 'Not specified');
   const safeSubmittedAt = escapeHtml(submittedAt);
   const safeMessageHtml = formatMultilineHtml(data.message);
   const websiteHtml = data.website
-    ? `<a href="${escapeHtml(data.website)}" target="_blank" rel="noopener noreferrer" style="color:#166534;text-decoration:underline;word-break:break-all;">${escapeHtml(data.website)}</a>`
-    : '<span style="color:#6b7280;">Not provided</span>';
+    ? `<a href="${escapeHtml(data.website)}" target="_blank" rel="noopener noreferrer" style="color:#15613b;text-decoration:underline;word-break:break-all;">${escapeHtml(data.website)}</a>`
+    : '<span style="color:#5b605b;">Not provided</span>';
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="en">
@@ -347,23 +418,31 @@ function buildAdminEmailPayload({ senderEmail, senderName, adminRecipients, data
               </p>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #e5e2da;border-radius:6px;">
                 <tr>
-                  <td style="width:160px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Customer Name</td>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Customer Name</td>
                   <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;font-weight:600;">${safeName}</td>
                 </tr>
                 <tr>
-                  <td style="width:160px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Customer Email</td>
-                  <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;"><a href="mailto:${safeEmail}" style="color:#166534;text-decoration:underline;">${safeEmail}</a></td>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Customer Email</td>
+                  <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;"><a href="mailto:${safeEmail}" style="color:#15613b;text-decoration:underline;">${safeEmail}</a></td>
                 </tr>
                 <tr>
-                  <td style="width:160px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Website URL</td>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Website URL</td>
                   <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;">${websiteHtml}</td>
                 </tr>
                 <tr>
-                  <td style="width:160px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Requested Service</td>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Requested Service</td>
                   <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;font-weight:600;">${safeService}</td>
                 </tr>
                 <tr>
-                  <td style="width:160px;padding:12px 14px;background-color:#faf9f6;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Submitted At</td>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Estimated Budget</td>
+                  <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;">${safeBudget}</td>
+                </tr>
+                <tr>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;border-bottom:1px solid #e5e2da;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Target Timeline</td>
+                  <td style="padding:12px 14px;border-bottom:1px solid #e5e2da;font-size:14px;color:#161616;">${safeTimeline}</td>
+                </tr>
+                <tr>
+                  <td style="width:165px;padding:12px 14px;background-color:#faf9f6;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4a4e49;">Submitted At</td>
                   <td style="padding:12px 14px;font-size:13px;color:#4a4e49;">${safeSubmittedAt}</td>
                 </tr>
               </table>
@@ -375,8 +454,8 @@ function buildAdminEmailPayload({ senderEmail, senderName, adminRecipients, data
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 28px;background-color:#faf9f6;border-top:1px solid #e5e2da;font-size:12px;color:#6b7280;">
-              Sent securely via <a href="${SITE_URL}" style="color:#166534;text-decoration:none;">theplannerspro.com</a> · Reply directly to reach ${safeName} (${safeEmail}).
+            <td style="padding:16px 28px;background-color:#faf9f6;border-top:1px solid #e5e2da;font-size:12px;color:#5b605b;">
+              Sent securely via <a href="${SITE_URL}" style="color:#15613b;text-decoration:none;">theplannerspro.com</a> · Reply directly to reach ${safeName} (${safeEmail}).
             </td>
           </tr>
         </table>
@@ -393,6 +472,8 @@ function buildAdminEmailPayload({ senderEmail, senderName, adminRecipients, data
     `Customer Email: ${data.email}`,
     `Website URL: ${data.website || 'Not provided'}`,
     `Requested Service: ${data.service}`,
+    `Estimated Budget: ${data.budget || 'Not specified'}`,
+    `Target Timeline: ${data.timeline || 'Not specified'}`,
     `Submitted At: ${submittedAt}`,
     '',
     'Project Details / Requirements:',
@@ -411,6 +492,7 @@ function buildAdminEmailPayload({ senderEmail, senderName, adminRecipients, data
 
 function buildCustomerEmailPayload({ senderEmail, senderName, data }) {
   const safeName = escapeHtml(data.name);
+  const safeService = escapeHtml(data.service);
   const safeSenderEmail = escapeHtml(senderEmail);
 
   const htmlContent = `<!DOCTYPE html>
@@ -435,14 +517,14 @@ function buildCustomerEmailPayload({ senderEmail, senderName, data }) {
             <td style="padding:28px;">
               <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#161616;">Hello ${safeName},</p>
               <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#2c302b;">Thank you for choosing The Planners Pro!</p>
-              <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#2c302b;">We have successfully received your quotation request.</p>
-              <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#2c302b;">Our team will review your requirements and get back to you as soon as possible with further details.</p>
-              <p style="margin:0 0 22px;font-size:14px;line-height:1.65;color:#2c302b;">We appreciate your interest in our WordPress website services.</p>
+              <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#2c302b;">We have successfully received your quotation request for <strong>${safeService}</strong>.</p>
+              <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#2c302b;">I will personally review your requirements and get back to you within 12–24 hours with clear scope and next steps.</p>
+              <p style="margin:0 0 22px;font-size:14px;line-height:1.65;color:#2c302b;">Thank you for considering me for your WordPress website project.</p>
               <p style="margin:0;font-size:14px;line-height:1.7;color:#161616;">
                 Best regards,<br>
-                <strong>The Planners Pro</strong><br>
-                <a href="${SITE_URL}" style="color:#166534;text-decoration:underline;">${SITE_URL}</a><br>
-                <a href="mailto:${safeSenderEmail}" style="color:#166534;text-decoration:underline;">${safeSenderEmail}</a>
+                <strong>Inam Sajid &middot; The Planners Pro</strong><br>
+                <a href="${SITE_URL}" style="color:#15613b;text-decoration:underline;">${SITE_URL}</a><br>
+                <a href="mailto:${safeSenderEmail}" style="color:#15613b;text-decoration:underline;">${safeSenderEmail}</a>
               </p>
             </td>
           </tr>
@@ -457,12 +539,12 @@ function buildCustomerEmailPayload({ senderEmail, senderName, data }) {
     `Hello ${data.name},`,
     '',
     'Thank you for choosing The Planners Pro!',
-    'We have successfully received your quotation request.',
-    'Our team will review your requirements and get back to you as soon as possible with further details.',
-    'We appreciate your interest in our WordPress website services.',
+    `We have successfully received your quotation request for: ${data.service}.`,
+    'I will personally review your requirements and get back to you within 12-24 hours with clear scope and next steps.',
+    'Thank you for considering me for your WordPress website project.',
     '',
     'Best regards,',
-    'The Planners Pro',
+    'Inam Sajid - The Planners Pro',
     SITE_URL,
     senderEmail,
   ].join('\n');
@@ -591,11 +673,10 @@ async function handlePostQuote(request, env, ctx, requestUrl) {
     );
   }
 
-  // Honeypot & automated submission speed checks
-  const hp1 = sanitizeHeaderText(body['bot-field'] ?? body.botField);
-  const hp2 = sanitizeHeaderText(body.company_fax ?? body.companyFax);
+  // Honeypot & human-timing anti-spam check
+  const hpRef = sanitizeHeaderText(body.project_ref_code ?? body['bot-field'] ?? body.botField);
   const elapsedMs = Number(body.elapsedMs);
-  if (hp1 || hp2 || (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < 800)) {
+  if (hpRef || (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < 800)) {
     return jsonResponse(
       200,
       {
@@ -604,6 +685,23 @@ async function handlePostQuote(request, env, ctx, requestUrl) {
       },
       corsOrigin
     );
+  }
+
+  // Verify Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is configured
+  const turnstileSecret = sanitizeHeaderText(env?.TURNSTILE_SECRET_KEY);
+  if (turnstileSecret) {
+    const tsResult = await verifyTurnstileToken(body.turnstileToken, clientIp, turnstileSecret);
+    if (!tsResult.ok) {
+      console.warn('Turnstile verification rejected:', tsResult.reason);
+      return jsonResponse(
+        400,
+        {
+          ok: false,
+          error: 'Security verification failed. Please complete the verification check and try again.',
+        },
+        corsOrigin
+      );
+    }
   }
 
   const validation = validateSubmission(body);
@@ -698,7 +796,7 @@ async function handlePostQuote(request, env, ctx, requestUrl) {
       confirmationSent,
       message: confirmationSent
         ? `Thanks, ${validation.data.name}! Your quote request has been sent to ${senderEmail}, and a confirmation email is on its way to ${validation.data.email}.`
-        : `Thanks, ${validation.data.name}! Your quote request has been received by our team at ${senderEmail}.`,
+        : `Thanks, ${validation.data.name}! Your quote request has been received at ${senderEmail}.`,
     },
     corsOrigin
   );
